@@ -1,0 +1,15 @@
+# Build artifacts & temporary directories
+build/
+dist/
+target/
+*.deb
+*.AppImage
+*.tar.gz
+*.txt
+*.md.tmp
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

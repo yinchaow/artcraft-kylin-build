@@ -1,0 +1,98 @@
+name: Build ArtCraft Suite for Kylin Linux V10 SP1 (x64)
+
+on:
+  schedule:
+    # 每天北京时间 (UTC+8) 凌晨 02:00 自动触发构建
+    # GitHub Actions 使用 UTC 时间，对应 UTC 18:00
+    - cron: '0 18 * * *'
+
+  # 支持在 GitHub 仓库 Actions 界面随时手动触发测试与构建
+  workflow_dispatch:
+    inputs:
+      targets:
+        description: '要构建的软件列表 (空格分隔，支持: pdfcraft photocraft cadcraft soundcraft filmcraft wordcraft deckcraft vectorcraft artcraft)'
+        required: false
+        type: string
+        default: 'pdfcraft photocraft'
+      release_tag:
+        description: '自定义 Release Tag（留空则默认按当前北京时间日期生成，例如 kylin-v10-x64-20261109）'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-release:
+    name: 银河麒麟 V10 SP1 (x64) 编译与发布
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: 检出当前仓库代码
+        uses: actions/checkout@v4
+
+      - name: 计算构建日期与 Release Tag
+        id: meta
+        run: |
+          # 统一以北京时间计算日期与时间
+          BUILD_DATE=$(TZ='Asia/Shanghai' date +'%Y%m%d')
+          BUILD_TIME=$(TZ='Asia/Shanghai' date +'%Y-%m-%d %H:%M:%S (CST)')
+          echo "build_date=${BUILD_DATE}" >> $GITHUB_OUTPUT
+          echo "build_time=${BUILD_TIME}" >> $GITHUB_OUTPUT
+
+          if [ -n "${{ github.event.inputs.release_tag }}" ]; then
+            TAG="${{ github.event.inputs.release_tag }}"
+          else
+            TAG="kylin-v10-x64-${BUILD_DATE}"
+          fi
+          echo "release_tag=${TAG}" >> $GITHUB_OUTPUT
+          echo "Release Tag: ${TAG}"
+
+      - name: 执行银河麒麟深度兼容编译与打包 (Ubuntu 20.04 容器环境)
+        run: |
+          chmod +x scripts/build-kylin.sh
+          # 使用 Ubuntu 20.04 容器 (GLIBC 2.31)，完美解决高版本系统编译在麒麟 V10 SP1 下报 GLIBC_2.34 not found 的痛点
+          docker run --rm \
+            -v "${{ github.workspace }}:/workspace" \
+            -w /workspace \
+            -e GITHUB_ACTIONS=true \
+            -e GITHUB_TOKEN="${{ secrets.GITHUB_TOKEN }}" \
+            -e BUILD_TARGETS="${{ github.event.inputs.targets || 'pdfcraft photocraft' }}" \
+            -e BUILD_DATE="${{ steps.meta.outputs.build_date }}" \
+            -e BUILD_TIME="${{ steps.meta.outputs.build_time }}" \
+            ubuntu:20.04 \
+            bash /workspace/scripts/build-kylin.sh
+
+      - name: 备份构建产物到 GitHub Actions Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: kylin-v10-sp1-x64-binaries-${{ steps.meta.outputs.build_date }}
+          path: |
+            dist/*.deb
+            dist/*.AppImage
+            dist/*.tar.gz
+            dist/SHA256SUMS.txt
+            dist/release_notes.md
+          retention-days: 14
+
+      - name: 发布至 GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.release_tag }}
+          name: "ArtCraft 银河麒麟 V10 SP1 (x64) 专版 - ${{ steps.meta.outputs.build_date }}"
+          body_path: dist/release_notes.md
+          files: |
+            dist/*.deb
+            dist/*.AppImage
+            dist/*.tar.gz
+            dist/SHA256SUMS.txt
+          draft: false
+          prerelease: false
+          generate_release_notes: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
