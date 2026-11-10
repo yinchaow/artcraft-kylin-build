@@ -1,6 +1,6 @@
 # 银河麒麟 V10 SP1 (x64) 专版 ArtCraft 家族全系列自动化构建与发布
 
-本项目专为**国芯电脑 / 银河麒麟桌面与服务器操作系统 V10 SP1 (x64/x86_64)** 定制，通过 GitHub Actions 每天凌晨 02:00 自动拉取上游最新源码，编译并打包发布最新版的 **PdfCraft**、**PhotoCraft** 及整个 **ArtCraft 创作家族软件**。
+本项目专为**国芯电脑 / 银河麒麟桌面与服务器操作系统 V10 SP1 (x64/x86_64)** 定制，通过 GitHub Actions 每天凌晨 02:23 自动拉取上游最新源码，编译并打包发布最新版的 **PdfCraft**、**PhotoCraft** 及整个 **ArtCraft 创作家族软件**。
 
 ---
 
@@ -92,7 +92,7 @@ TARGETS=("pdfcraft" "photocraft" "cadcraft")
 
 ## ⏰ 定时与触发机制
 
-- **定时构建**: 每天北京时间 **02:00 (CST)** 自动触发（对应 GitHub Actions UTC 时间 `18:00`，Cron 表达式: `0 18 * * *`）。
+- **定时构建**: 每天北京时间 **02:23 (CST)** 自动触发（对应 GitHub Actions UTC 时间 `18:23`，Cron 表达式: `23 18 * * *`）。
 - **手动触发**: 在 GitHub Actions 页面随时点击 `Run workflow` 触发。
 
 ---
