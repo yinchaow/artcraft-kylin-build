@@ -2,7 +2,7 @@ name: Build ArtCraft Suite for Kylin Linux V10 SP1 (x64)
 
 on:
   schedule:
-    # 每天北京时间 (UTC+8) 凌晨 02:23 自动触发构建（错开全球整点调度高峰）
+    # 每天北京时间 (UTC+8) 凌晨 02:23 自动触发检查与构建（错开全球整点调度高峰）
     # GitHub Actions 使用 UTC 时间，对应 UTC 18:23
     - cron: '23 18 * * *'
 
@@ -14,8 +14,13 @@ on:
         required: false
         type: string
         default: 'pdfcraft photocraft'
+      force_build:
+        description: '是否强制构建（无视上游是否有更新，默认强制）'
+        required: false
+        type: boolean
+        default: true
       release_tag:
-        description: '自定义 Release Tag（留空则默认按当前北京时间日期生成，例如 kylin-v10-x64-20261109）'
+        description: '自定义 Release Tag（留空则默认按当前北京时间日期生成，例如 kylin-v10-x64-20261110）'
         required: false
         type: string
         default: ''
@@ -36,8 +41,96 @@ jobs:
       - name: 检出当前仓库代码
         uses: actions/checkout@v4
 
+      - name: 检查上游源码更新 (无更新则智能跳过)
+        id: check
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGETS_STR: ${{ github.event.inputs.targets || 'pdfcraft photocraft' }}
+          EVENT_NAME: ${{ github.event_name }}
+          FORCE_BUILD: ${{ github.event.inputs.force_build }}
+        run: |
+          python3 - << 'EOF'
+          import os, subprocess, urllib.request, json, sys
+
+          out_file = os.environ['GITHUB_OUTPUT']
+          event_name = os.environ.get('EVENT_NAME', '')
+          force_build = os.environ.get('FORCE_BUILD', '').lower() == 'true'
+
+          if event_name == 'workflow_dispatch' and force_build:
+              print("👉 手动触发且启用了强制构建，将直接执行编译。")
+              with open(out_file, 'a') as f:
+                  f.write("should_build=true\n")
+              sys.exit(0)
+
+          targets = os.environ.get('TARGETS_STR', 'pdfcraft photocraft').split()
+          repos = targets + ['craft-fonts', 'craft-i18n']
+
+          # 1. 获取上游最新 Commit SHA
+          upstream_commits = {}
+          for r in repos:
+              url = f"https://github.com/storytold/{r}.git"
+              try:
+                  res = subprocess.check_output(['git', 'ls-remote', url, 'HEAD'], text=True, timeout=15)
+                  sha = res.strip().split()[0]
+                  upstream_commits[r] = sha
+                  print(f"上游 [{r}] 最新 Commit: {sha[:7]}")
+              except Exception as e:
+                  print(f"⚠️ 获取上游 [{r}] 状态失败 ({e})，为稳妥起见将执行构建。")
+                  with open(out_file, 'a') as f:
+                      f.write("should_build=true\n")
+                  sys.exit(0)
+
+          # 2. 读取当前仓库最新一次 Release 说明中的构建记录
+          repo_full = os.environ['GITHUB_REPOSITORY']
+          token = os.environ['GITHUB_TOKEN']
+          api_url = f"https://api.github.com/repos/{repo_full}/releases/latest"
+          req = urllib.request.Request(api_url, headers={
+              'Authorization': f'token {token}',
+              'Accept': 'application/vnd.github.v3+json',
+              'User-Agent': 'GitHub-Actions-Checker'
+          })
+
+          try:
+              with urllib.request.urlopen(req, timeout=15) as resp:
+                  release_data = json.loads(resp.read().decode('utf-8'))
+                  body = release_data.get('body', '') or ''
+                  tag = release_data.get('tag_name', 'unknown')
+                  print(f"📦 已找到最近一次发布: {tag}")
+          except urllib.error.HTTPError as e:
+              if e.code == 404:
+                  print("📦 尚未发现历史 Release，将执行首次构建。")
+              else:
+                  print(f"⚠️ 查询历史 Release 失败 (HTTP {e.code})，将执行构建。")
+              with open(out_file, 'a') as f:
+                  f.write("should_build=true\n")
+              sys.exit(0)
+          except Exception as e:
+              print(f"⚠️ 查询历史 Release 异常 ({e})，将执行构建。")
+              with open(out_file, 'a') as f:
+                  f.write("should_build=true\n")
+              sys.exit(0)
+
+          # 3. 逐项比对指纹 (兼容完整 40 位指纹和旧版 7 位 commit 链接)
+          changed = []
+          for r, sha in upstream_commits.items():
+              full_marker = f"{r}={sha}"
+              short_marker = f"commit/{sha[:7]}"
+              if (full_marker not in body) and (short_marker not in body):
+                  changed.append(f"{r} ({sha[:7]})")
+
+          if changed:
+              print(f"🚀 检测到以下上游存在更新，启动编译构建: {', '.join(changed)}")
+              with open(out_file, 'a') as f:
+                  f.write("should_build=true\n")
+          else:
+              print("✅ 所有上游源码与资源均无任何更新，本次自动跳过编译。")
+              with open(out_file, 'a') as f:
+                  f.write("should_build=false\n")
+          EOF
+
       - name: 计算构建日期与 Release Tag
         id: meta
+        if: steps.check.outputs.should_build == 'true'
         run: |
           # 统一以北京时间计算日期与时间
           BUILD_DATE=$(TZ='Asia/Shanghai' date +'%Y%m%d')
@@ -54,6 +147,7 @@ jobs:
           echo "Release Tag: ${TAG}"
 
       - name: 执行银河麒麟深度兼容编译与打包 (Ubuntu 20.04 容器环境)
+        if: steps.check.outputs.should_build == 'true'
         run: |
           chmod +x scripts/build-kylin.sh
           # 使用 Ubuntu 20.04 容器 (GLIBC 2.31)，完美解决高版本系统编译在麒麟 V10 SP1 下报 GLIBC_2.34 not found 的痛点
@@ -69,6 +163,7 @@ jobs:
             bash /workspace/scripts/build-kylin.sh
 
       - name: 备份构建产物到 GitHub Actions Artifacts
+        if: steps.check.outputs.should_build == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: kylin-v10-sp1-x64-binaries-${{ steps.meta.outputs.build_date }}
@@ -81,6 +176,7 @@ jobs:
           retention-days: 14
 
       - name: 发布至 GitHub Releases
+        if: steps.check.outputs.should_build == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.release_tag }}

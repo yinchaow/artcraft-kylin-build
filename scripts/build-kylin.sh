@@ -265,10 +265,12 @@ rm -rf craft-fonts craft-i18n
 echo "--> 拉取 craft-fonts (提供完整 CJK 字体、Emoji 及矢量字形)..."
 git clone --depth 1 https://github.com/storytold/craft-fonts.git craft-fonts
 FONTS_COMMIT=$(git -C craft-fonts rev-parse --short HEAD)
+FONTS_FULL_COMMIT=$(git -C craft-fonts rev-parse HEAD)
 
 echo "--> 拉取 craft-i18n (提供多语言与简体中文词条支持)..."
 git clone --depth 1 https://github.com/storytold/craft-i18n.git craft-i18n
 I18N_COMMIT=$(git -C craft-i18n rev-parse --short HEAD)
+I18N_FULL_COMMIT=$(git -C craft-i18n rev-parse HEAD)
 
 export CRAFT_FONTS_DIR="$BUILD_ROOT/craft-fonts"
 export CRAFT_FONTS_REQUIRED=1
@@ -340,8 +342,9 @@ open('${out_file}', 'wb').write(create_png(512, 512, '${hex_color}'))
 "
 }
 
-# 记录编译构建成功的软件信息
+# 记录编译构建成功的软件信息与完整提交指纹
 declare -a BUILT_APPS_METADATA=()
+declare -a FINGERPRINTS=()
 
 # ==============================================================================
 # [3/5] 通用编译与打包管道函数
@@ -364,7 +367,9 @@ build_and_package_app() {
     cd "$target"
 
     local commit_hash
+    local full_commit_hash
     commit_hash=$(git rev-parse --short HEAD)
+    full_commit_hash=$(git rev-parse HEAD)
     
     # 动态获知最新版本号
     local version
@@ -564,8 +569,9 @@ EOF
     tar -czf "$targz_file" -C "$tar_stage" "${target}"
     echo "    ✓ .tar.gz 归档完成: $(basename "$targz_file")"
 
-    # 记录该应用的构建信息
+    # 记录该应用的构建信息与完整提交指纹
     BUILT_APPS_METADATA+=("${APP_NAME}|${version}|${commit_hash}|https://github.com/${APP_REPO}|${APP_GENERIC_NAME_ZH}|${APP_COMMENT_ZH}")
+    FINGERPRINTS+=("${target}=${full_commit_hash}")
 }
 
 # ==============================================================================
@@ -660,6 +666,8 @@ cd <软件名>
 
 #### 🛡️ SHA-256 完整性校验:
 详见附件清单 \`SHA256SUMS.txt\`。
+
+<!-- BUILD_FINGERPRINT: craft-fonts=${FONTS_FULL_COMMIT} craft-i18n=${I18N_FULL_COMMIT} ${FINGERPRINTS[*]} -->
 EOF
 
 # 恢复文件权限，确保宿主机 runner 拥有完全读写权限
