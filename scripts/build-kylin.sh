@@ -169,39 +169,53 @@ echo "=========================================================="
 # [1/5] 安装系统编译依赖与打包工具 (Ubuntu 20.04 / GLIBC 2.31)
 # ==============================================================================
 echo "==> [1/5] 安装基础编译依赖与工具..."
-apt-get update -qq
-apt-get install -y --no-install-recommends \
-    build-essential \
-    pkg-config \
-    cmake \
-    curl \
-    git \
-    wget \
-    file \
-    gnupg2 \
-    ca-certificates \
-    libssl-dev \
-    libxkbcommon-dev \
-    libwayland-dev \
-    libx11-dev \
-    libxrandr-dev \
-    libxi-dev \
-    libxcursor-dev \
-    libxinerama-dev \
-    libxext-dev \
-    libgl1-mesa-dev \
-    libvulkan-dev \
-    libasound2-dev \
-    libfontconfig1-dev \
-    libfreetype6-dev \
-    libgtk-3-dev \
-    libfuse2 \
-    squashfs-tools \
-    desktop-file-utils \
-    zsync \
-    patchelf \
-    binutils \
+# 在 GitHub Actions 环境中切换为微软 Azure Ubuntu 内网高速镜像源，避免默认 archive.ubuntu.com 限速及超时断连
+if [ "${GITHUB_ACTIONS:-}" = "true" ] && [ -f /etc/apt/sources.list ]; then
+    echo "--> 检测到 GitHub Actions 环境，切换至 Azure 高速软件源..."
+    sed -i 's|http://archive.ubuntu.com/ubuntu/|http://azure.archive.ubuntu.com/ubuntu/|g' /etc/apt/sources.list
+    sed -i 's|http://security.ubuntu.com/ubuntu/|http://azure.archive.ubuntu.com/ubuntu/|g' /etc/apt/sources.list
+fi
+
+APT_OPTS="-o Acquire::Retries=5 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"
+apt-get update -qq $APT_OPTS
+
+PKGS=(
+    build-essential
+    pkg-config
+    cmake
+    curl
+    git
+    wget
+    file
+    ca-certificates
+    libssl-dev
+    libxkbcommon-dev
+    libwayland-dev
+    libx11-dev
+    libxrandr-dev
+    libxi-dev
+    libxcursor-dev
+    libxinerama-dev
+    libxext-dev
+    libgl1-mesa-dev
+    libvulkan-dev
+    libasound2-dev
+    libfontconfig1-dev
+    libfreetype6-dev
+    libgtk-3-dev
+    libfuse2
+    squashfs-tools
+    desktop-file-utils
+    patchelf
+    binutils
     python3
+)
+
+if ! apt-get install -y --no-install-recommends $APT_OPTS "${PKGS[@]}"; then
+    echo "⚠️ apt-get 首次安装遭遇网络波动，尝试刷新索引并补齐重试..."
+    apt-get update -qq $APT_OPTS
+    apt-get install -y --no-install-recommends --fix-missing $APT_OPTS "${PKGS[@]}"
+fi
 
 # 安装最新稳定版 Rust 工具链
 echo "==> 安装 Rust 稳定版工具链..."
