@@ -428,6 +428,8 @@ build_and_package_app() {
     cp "$resolved_icon" "$deb_stage/usr/share/icons/hicolor/512x512/apps/${target}.png"
 
     # 生成麒麟开始菜单桌面启动项 (.desktop)
+    # 针对银河麒麟以及国产显卡 (如格兰菲 Glenfly、景嘉微等) 显卡驱动深度优化:
+    # 注入 PDFCRAFT_RENDERER=gl WGPU_BACKEND=gl，避免 wgpu 底层调用触发驱动段错误 (SIGSEGV)
     cat << EOF > "$deb_stage/usr/share/applications/${target}.desktop"
 [Desktop Entry]
 Version=1.0
@@ -438,7 +440,7 @@ GenericName=${APP_NAME}
 GenericName[zh_CN]=${APP_GENERIC_NAME_ZH}
 Comment=${APP_NAME} for Kylin Linux
 Comment[zh_CN]=${APP_COMMENT_ZH}
-Exec=${APP_BIN} %U
+Exec=env PDFCRAFT_RENDERER=gl WGPU_BACKEND=gl ${APP_BIN} %U
 Icon=${target}
 Terminal=false
 StartupNotify=true
@@ -490,6 +492,8 @@ SELF=\$(readlink -f "\$0")
 HERE=\${SELF%/*}
 export PATH="\${HERE}/usr/bin:\${PATH}"
 export LD_LIBRARY_PATH="\${HERE}/usr/lib:\${LD_LIBRARY_PATH}"
+export PDFCRAFT_RENDERER="\${PDFCRAFT_RENDERER:-gl}"
+export WGPU_BACKEND="\${WGPU_BACKEND:-gl}"
 if [ "\$1" = "--cli" ] && [ -f "\${HERE}/usr/bin/${APP_CLI_BIN:-}" ]; then
     shift
     exec "\${HERE}/usr/bin/${APP_CLI_BIN}" "\$@"
@@ -519,6 +523,8 @@ EOF
 #!/bin/bash
 DIR="\$(cd "\$(dirname "\${BASH_SOURCE[0]}")" && pwd)"
 export LD_LIBRARY_PATH="\$DIR:\$LD_LIBRARY_PATH"
+export PDFCRAFT_RENDERER="\${PDFCRAFT_RENDERER:-gl}"
+export WGPU_BACKEND="\${WGPU_BACKEND:-gl}"
 exec "\$DIR/${APP_BIN}" "\$@"
 EOF
     chmod +x "$tar_stage/${target}/run.sh"
