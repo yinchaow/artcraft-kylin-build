@@ -28,6 +28,7 @@ mkdir -p "$BUILD_ROOT" "$DIST_ROOT"
 # ==============================================================================
 get_app_config() {
     local target="$1"
+    APP_LAUNCH_ENV="WGPU_BACKEND=gl"
     case "$target" in
         pdfcraft)
             APP_NAME="PdfCraft"
@@ -40,6 +41,7 @@ get_app_config() {
             APP_COMMENT_ZH="纯Rust开发的高性能本地PDF阅读、编辑与签署工具"
             APP_MIMES="application/pdf;application/x-pdf;"
             APP_COLOR="#E53935" # 经典红
+            APP_LAUNCH_ENV="PDFCRAFT_RENDERER=gl WGPU_BACKEND=gl"
             ;;
         photocraft)
             APP_NAME="PhotoCraft"
@@ -52,6 +54,7 @@ get_app_config() {
             APP_COMMENT_ZH="纯Rust打造的高性能专业图像处理与设计软件 (原生支持PSD/PSB)"
             APP_MIMES="image/png;image/jpeg;image/webp;image/vnd.adobe.photoshop;image/x-photoshop;"
             APP_COLOR="#1976D2" # 经典蓝
+            APP_LAUNCH_ENV="LIBGL_ALWAYS_SOFTWARE=1 MESA_GL_VERSION_OVERRIDE=4.5 MESA_GLSL_VERSION_OVERRIDE=450 WGPU_BACKEND=gl"
             ;;
         cadcraft)
             APP_NAME="CadCraft"
@@ -425,11 +428,28 @@ build_and_package_app() {
         chmod 755 "$deb_stage/usr/bin/${APP_CLI_BIN}"
     fi
 
-    cp "$resolved_icon" "$deb_stage/usr/share/icons/hicolor/512x512/apps/${target}.png"
+    # 完整安装全尺寸 hicolor 图标，确保麒麟开始菜单 (48x48)、任务栏 (32x32)、高分屏 (512x512/SVG) 都能清晰显示
+    if [ -d "assets/app-icon/hicolor" ]; then
+        cp -r assets/app-icon/hicolor/* "$deb_stage/usr/share/icons/hicolor/"
+        for sz_dir in "$deb_stage/usr/share/icons/hicolor"/*x*/apps; do
+            if [ -d "$sz_dir" ] && [ -f "$sz_dir/ai.storyteller.${target}.png" ]; then
+                cp -f "$sz_dir/ai.storyteller.${target}.png" "$sz_dir/${target}.png" 2>/dev/null || true
+            fi
+        done
+        if [ -f "$deb_stage/usr/share/icons/hicolor/scalable/apps/ai.storyteller.${target}.svg" ]; then
+            cp -f "$deb_stage/usr/share/icons/hicolor/scalable/apps/ai.storyteller.${target}.svg" \
+                  "$deb_stage/usr/share/icons/hicolor/scalable/apps/${target}.svg" 2>/dev/null || true
+        fi
+    fi
+    for sz in 48x48 64x64 128x128 256x256 512x512; do
+        mkdir -p "$deb_stage/usr/share/icons/hicolor/${sz}/apps"
+        if [ ! -f "$deb_stage/usr/share/icons/hicolor/${sz}/apps/${target}.png" ]; then
+            cp "$resolved_icon" "$deb_stage/usr/share/icons/hicolor/${sz}/apps/${target}.png"
+        fi
+    done
 
     # 生成麒麟开始菜单桌面启动项 (.desktop)
-    # 针对银河麒麟以及国产显卡 (如格兰菲 Glenfly、景嘉微等) 显卡驱动深度优化:
-    # 注入 PDFCRAFT_RENDERER=gl WGPU_BACKEND=gl，避免 wgpu 底层调用触发驱动段错误 (SIGSEGV)
+    # 针对银河麒麟以及国产显卡 (如格兰菲 Glenfly、景嘉微等) 深度适配，注入最佳实践兼容渲染环境变量
     cat << EOF > "$deb_stage/usr/share/applications/${target}.desktop"
 [Desktop Entry]
 Version=1.0
@@ -440,7 +460,7 @@ GenericName=${APP_NAME}
 GenericName[zh_CN]=${APP_GENERIC_NAME_ZH}
 Comment=${APP_NAME} for Kylin Linux
 Comment[zh_CN]=${APP_COMMENT_ZH}
-Exec=env PDFCRAFT_RENDERER=gl WGPU_BACKEND=gl ${APP_BIN} %U
+Exec=env ${APP_LAUNCH_ENV} ${APP_BIN} %U
 Icon=${target}
 Terminal=false
 StartupNotify=true
@@ -464,6 +484,21 @@ Description: ${APP_NAME} (Built for Kylin V10 SP1 x64)
  Built with multi-language UI support (including Simplified Chinese)
  and complete CJK typography fonts for Kylin Linux V10 SP1.
 EOF
+
+    # 安装与卸载后自动刷新系统桌面菜单及图标缓存
+    cat << 'EOF' > "$deb_stage/DEBIAN/postinst"
+#!/bin/sh
+set -e
+if command -v update-desktop-database >/dev/null 2>&1; then
+    update-desktop-database -q /usr/share/applications || true
+fi
+if command -v gtk-update-icon-cache >/dev/null 2>&1; then
+    gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor || true
+fi
+EOF
+    chmod 755 "$deb_stage/DEBIAN/postinst"
+    cp "$deb_stage/DEBIAN/postinst" "$deb_stage/DEBIAN/postrm"
+    chmod 755 "$deb_stage/DEBIAN/postrm"
 
     local deb_file="${DIST_ROOT}/${target}_${version}_kylin_v10_sp1_amd64.deb"
     dpkg-deb --build --root-owner-group "$deb_stage" "$deb_file"
@@ -492,13 +527,11 @@ SELF=\$(readlink -f "\$0")
 HERE=\${SELF%/*}
 export PATH="\${HERE}/usr/bin:\${PATH}"
 export LD_LIBRARY_PATH="\${HERE}/usr/lib:\${LD_LIBRARY_PATH}"
-export PDFCRAFT_RENDERER="\${PDFCRAFT_RENDERER:-gl}"
-export WGPU_BACKEND="\${WGPU_BACKEND:-gl}"
 if [ "\$1" = "--cli" ] && [ -f "\${HERE}/usr/bin/${APP_CLI_BIN:-}" ]; then
     shift
     exec "\${HERE}/usr/bin/${APP_CLI_BIN}" "\$@"
 fi
-exec "\${HERE}/usr/bin/${APP_BIN}" "\$@"
+exec env ${APP_LAUNCH_ENV} "\${HERE}/usr/bin/${APP_BIN}" "\$@"
 EOF
     chmod +x "$appdir/AppRun"
 
@@ -523,9 +556,7 @@ EOF
 #!/bin/bash
 DIR="\$(cd "\$(dirname "\${BASH_SOURCE[0]}")" && pwd)"
 export LD_LIBRARY_PATH="\$DIR:\$LD_LIBRARY_PATH"
-export PDFCRAFT_RENDERER="\${PDFCRAFT_RENDERER:-gl}"
-export WGPU_BACKEND="\${WGPU_BACKEND:-gl}"
-exec "\$DIR/${APP_BIN}" "\$@"
+exec env ${APP_LAUNCH_ENV} "\$DIR/${APP_BIN}" "\$@"
 EOF
     chmod +x "$tar_stage/${target}/run.sh"
 
