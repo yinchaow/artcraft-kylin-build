@@ -297,22 +297,29 @@ echo "CRAFT_I18N_DIR  已挂载: $CRAFT_I18N_DIR (Commit: $I18N_COMMIT)"
 # ==============================================================================
 # 智能版本提取函数
 # ------------------------------------------------------------------------------
-# 1. 优先通过 GitHub Releases API 获取最新 release tag (如 v0.19.0)
+# 1. 优先直接从当前编译的源码 Cargo.toml 读取真实版本 (确保安装包文件名与程序内部 --version 100% 一致)
 # 2. 次优通过本地 git tags 获取最新语义化 tag
-# 3. 兜底解析 Cargo.toml 中的 [workspace.package].version 或普通 version
+# 3. 兜底通过 GitHub Releases API 获取最新 release tag
 # ==============================================================================
 get_app_version() {
     local repo="$1"
     local app_dir="$2"
+    local target_name
+    target_name=$(basename "$app_dir")
     local version=""
 
-    # 1. GitHub Releases API 探测
-    local auth_header=()
-    if [ -n "${GITHUB_TOKEN:-}" ]; then
-        auth_header=(-H "Authorization: token ${GITHUB_TOKEN}")
+    # 1. 优先从实际编译的源码 Cargo.toml 提取版本 (确保与二进制内部版本号绝对一致)
+    if [ -f "$app_dir/apps/${target_name}/Cargo.toml" ]; then
+        version=$(sed -n '/\[package\]/,/\[.*\]/p' "$app_dir/apps/${target_name}/Cargo.toml" 2>/dev/null \
+            | grep -E '^\s*version\s*=' | head -n1 | cut -d'"' -f2 || true)
     fi
-    version=$(curl -s --connect-timeout 6 "${auth_header[@]}" "https://api.github.com/repos/${repo}/releases/latest" 2>/dev/null \
-        | grep '"tag_name":' | head -n1 | sed -E 's/.*"tag_name":\s*"([^"]+)".*/\1/' || true)
+    if [ -z "$version" ] && [ -f "$app_dir/Cargo.toml" ]; then
+        version=$(sed -n '/\[workspace\.package\]/,/\[.*\]/p' "$app_dir/Cargo.toml" 2>/dev/null \
+            | grep -E '^\s*version\s*=' | head -n1 | cut -d'"' -f2 || true)
+        if [ -z "$version" ]; then
+            version=$(grep -E '^\s*version\s*=' "$app_dir/Cargo.toml" 2>/dev/null | head -n1 | cut -d'"' -f2 || true)
+        fi
+    fi
 
     # 2. Git Tag 探测
     if [ -z "$version" ] && [ -d "$app_dir/.git" ]; then
@@ -321,13 +328,14 @@ get_app_version() {
             || git -C "$app_dir" tag -l "v*" --sort=-v:refname 2>/dev/null | head -n1 || true)
     fi
 
-    # 3. Cargo.toml 解析
-    if [ -z "$version" ] && [ -f "$app_dir/Cargo.toml" ]; then
-        version=$(sed -n '/\[workspace.package\]/,/\[.*\]/p' "$app_dir/Cargo.toml" 2>/dev/null \
-            | grep -E '^\s*version\s*=' | head -n1 | cut -d'"' -f2 || true)
-        if [ -z "$version" ]; then
-            version=$(grep -E '^\s*version\s*=' "$app_dir/Cargo.toml" 2>/dev/null | head -n1 | cut -d'"' -f2 || true)
+    # 3. GitHub Releases API 兜底
+    if [ -z "$version" ]; then
+        local auth_header=()
+        if [ -n "${GITHUB_TOKEN:-}" ]; then
+            auth_header=(-H "Authorization: token ${GITHUB_TOKEN}")
         fi
+        version=$(curl -s --connect-timeout 6 "${auth_header[@]}" "https://api.github.com/repos/${repo}/releases/latest" 2>/dev/null \
+            | grep '"tag_name":' | head -n1 | sed -E 's/.*"tag_name":\s*"([^"]+)".*/\1/' || true)
     fi
 
     # 规范化清理 (去除开头的 v 前缀)
