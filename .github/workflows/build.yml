@@ -162,19 +162,6 @@ jobs:
             ubuntu:20.04 \
             bash /workspace/scripts/build-kylin.sh
 
-      - name: 备份构建产物到 GitHub Actions Artifacts
-        if: steps.check.outputs.should_build == 'true'
-        uses: actions/upload-artifact@v4
-        with:
-          name: kylin-v10-sp1-x64-binaries-${{ steps.meta.outputs.build_date }}
-          path: |
-            dist/*.deb
-            dist/*.AppImage
-            dist/*.tar.gz
-            dist/SHA256SUMS.txt
-            dist/release_notes.md
-          retention-days: 14
-
       - name: 发布至 GitHub Releases
         if: steps.check.outputs.should_build == 'true'
         uses: softprops/action-gh-release@v2
