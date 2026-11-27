@@ -216,6 +216,8 @@ if ! apt-get install -y --no-install-recommends $APT_OPTS "${PKGS[@]}"; then
     apt-get update -qq $APT_OPTS
     apt-get install -y --no-install-recommends --fix-missing $APT_OPTS "${PKGS[@]}"
 fi
+apt-get clean
+rm -rf /var/lib/apt/lists/*
 
 # 安装最新稳定版 Rust 工具链
 echo "==> 安装 Rust 稳定版工具链..."
@@ -594,6 +596,12 @@ EOF
     # 记录该应用的构建信息与完整提交指纹
     BUILT_APPS_METADATA+=("${APP_NAME}|${version}|${commit_hash}|https://github.com/${APP_REPO}|${APP_GENERIC_NAME_ZH}|${APP_COMMENT_ZH}")
     FINGERPRINTS+=("${target}=${full_commit_hash}")
+
+    # 打包产物已全部输出到 $DIST_ROOT，立刻清理本应用庞大的源码、target/ 编译缓存及临时目录，防止后续软件编译撑爆 Runner 磁盘
+    echo "--> 清理 [${target}] 源码与编译缓存以释放磁盘空间..."
+    cd "$BUILD_ROOT"
+    rm -rf "$app_dir" "$deb_stage" "$appdir" "$tar_stage" "$resolved_icon"
+    df -h "$BUILD_ROOT" || true
 }
 
 # ==============================================================================

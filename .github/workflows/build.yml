@@ -146,6 +146,16 @@ jobs:
           echo "release_tag=${TAG}" >> $GITHUB_OUTPUT
           echo "Release Tag: ${TAG}"
 
+      - name: 释放 Runner 磁盘空间 (清理预装的无用大型 SDK)
+        if: steps.check.outputs.should_build == 'true'
+        run: |
+          echo "=== 清理前磁盘空间 ==="
+          df -h
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/local/share/boost /usr/local/share/chromium /usr/local/share/powershell
+          docker image prune -af || true
+          echo "=== 清理后磁盘空间 ==="
+          df -h
+
       - name: 执行银河麒麟深度兼容编译与打包 (Ubuntu 20.04 容器环境)
         if: steps.check.outputs.should_build == 'true'
         run: |
